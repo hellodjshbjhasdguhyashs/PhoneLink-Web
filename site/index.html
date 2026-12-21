@@ -154,6 +154,10 @@
         <div class="placeholder" id="placeholder">Your phone screen will appear here after pairing.</div>
         <video id="remoteVideo" autoplay playsinline hidden></video>
       </div>
+      <div class="text-tools" aria-label="Remote screenshot">
+        <button id="takeScreenshot" type="button" disabled>Take screenshot</button>
+        <span class="hint" id="screenshotHint">Connect and wait for the phone screen to appear.</span>
+      </div>
 
       <div class="text-tools" aria-label="Send text to phone">
         <input id="phoneText" type="text" autocomplete="off" placeholder="Type text to send to the phone">
@@ -193,6 +197,8 @@
   const disconnectButton = document.getElementById("disconnect");
   const statusEl = document.getElementById("status");
   const video = document.getElementById("remoteVideo");
+  const takeScreenshotButton = document.getElementById("takeScreenshot");
+  const screenshotHint = document.getElementById("screenshotHint");
   const placeholder = document.getElementById("placeholder");
   const phoneBattery = document.getElementById("phoneBattery");
   const batteryDetail = document.getElementById("batteryDetail");
@@ -237,6 +243,8 @@
     pendingCandidates.length = 0;
     video.pause();
     video.srcObject = null;
+    takeScreenshotButton.disabled = true;
+    screenshotHint.textContent = "Connect and wait for the phone screen to appear.";
     video.hidden = true;
     placeholder.hidden = false;
     connectButton.disabled = false;
@@ -253,6 +261,42 @@
     statusUpdated.textContent = "Device information";
   }
 
+  takeScreenshotButton.addEventListener("click", () => {
+    if (!video.videoWidth || !video.videoHeight || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+      setStatus("Wait until the phone screen is visible, then try the screenshot again.");
+      return;
+    }
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const context = canvas.getContext("2d");
+      if (!context) {
+        setStatus("Could not prepare the screenshot.");
+        return;
+      }
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(blob => {
+        if (!blob) {
+          setStatus("Could not create the screenshot image.");
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+        link.href = url;
+        link.download = "PhoneLink-screenshot-" + stamp + ".png";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        setStatus("Screenshot saved as a PNG download.");
+      }, "image/png");
+    } catch (error) {
+      setStatus("Screenshot failed: " + error.message);
+    }
+  });
+
   function makePeer() {
     peer = new RTCPeerConnection({
       iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
@@ -265,6 +309,8 @@
         video.srcObject = stream;
       }
       video.hidden = false;
+      takeScreenshotButton.disabled = false;
+      screenshotHint.textContent = "Save the current streamed phone screen as a PNG.";
       placeholder.hidden = true;
       setStatus("Receiving phone video");
       video.play().catch(() => setStatus("Video received. Press play if playback is paused."));
