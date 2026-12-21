@@ -94,6 +94,8 @@
       max-height: 72vh;
       object-fit: contain;
       display: block;
+      cursor: crosshair;
+      touch-action: none;
       background: #05080e;
     }
     .placeholder { padding: 28px; text-align: center; color: #64748b; }
@@ -136,7 +138,7 @@
 
       <div class="screen">
         <div class="placeholder" id="placeholder">Your phone screen will appear here after pairing.</div>
-        <video id="remoteVideo" autoplay playsinline controls hidden></video>
+        <video id="remoteVideo" autoplay playsinline hidden></video>
       </div>
 
       <p class="hint">Only share the pairing code with a trusted viewer. Screen sharing starts only after you approve it on your phone.</p>
@@ -280,6 +282,19 @@
     } catch (error) {
       setStatus("Could not connect: " + error.message);
       cleanup();
+    }
+  });
+
+  video.addEventListener("pointerdown", event => {
+    if (!channel || !peer || video.hidden) return;
+    event.preventDefault();
+    const rect = video.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = (event.clientX - rect.left) / rect.width;
+    const y = (event.clientY - rect.top) / rect.height;
+    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) {
+      send({ type: "tap", x, y });
+      setStatus("Tap sent to phone");
     }
   });
 
