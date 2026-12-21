@@ -147,7 +147,11 @@
         <input id="phoneText" type="text" autocomplete="off" placeholder="Type text to send to the phone">
         <button id="sendText" type="button" disabled>Send text</button>
       </div>
-      <p class="hint">To send text, first tap a text box on the phone screen, then type here and press Send text. This pastes into the focused field.</p>
+      <p class="hint">Paste mode: tap a phone text box, type here, then press Send text.</p>
+      <div class="text-tools" aria-label="Live keyboard typing">
+        <input id="liveType" type="text" autocomplete="off" placeholder="Live typing — type here to enter on phone">
+      </div>
+      <p class="hint">Live typing requires enabling and selecting “PhoneLink Keyboard” on the phone. It sends each character to the currently focused phone text field.</p>
       <p class="hint">Only share the pairing code with a trusted viewer. Screen sharing starts only after you approve it on your phone.</p>
     </section>
 
@@ -167,6 +171,7 @@
   const placeholder = document.getElementById("placeholder");
   const phoneTextInput = document.getElementById("phoneText");
   const sendTextButton = document.getElementById("sendText");
+  const liveTypeInput = document.getElementById("liveType");
 
   let client = null;
   let channel = null;
@@ -271,6 +276,16 @@
         "accessibility-service-inactive": "Enable PhoneLink Accessibility Service on the phone"
       };
       setStatus(labels[message.result] || "Phone text result: " + message.result);
+    } else if (message.type === "typing-result") {
+      const labels = {
+        "typed": "Typed on phone",
+        "key-sent": "Key sent to phone",
+        "keyboard-not-selected": "Select PhoneLink Keyboard on the phone first",
+        "no-focused-text-field": "Tap a text field on the phone first",
+        "typing-invalid": "Text chunk is empty or too long",
+        "typing-failed": "Phone keyboard could not enter that text"
+      };
+      setStatus(labels[message.result] || "Phone typing result: " + message.result);
     } else if (message.type === "candidate") {
       const candidate = {
         candidate: message.candidate,
@@ -393,6 +408,22 @@
     setStatus("Sending text to phone…");
   }
   sendTextButton.addEventListener("click", sendPhoneText);
+
+  liveTypeInput.addEventListener("beforeinput", event => {
+    if (!channel || !peer) return;
+    if ((event.inputType === "insertText" || event.inputType === "insertFromPaste") && event.data) {
+      send({ type: "type-text", text: event.data });
+      setStatus("Typing on phone…");
+    } else if (event.inputType === "deleteContentBackward") {
+      send({ type: "type-key", key: "BACKSPACE" });
+    }
+  });
+  liveTypeInput.addEventListener("keydown", event => {
+    if (event.key === "Enter" && channel && peer) {
+      event.preventDefault();
+      send({ type: "type-key", key: "ENTER" });
+    }
+  });
   phoneTextInput.addEventListener("keydown", event => {
     if (event.key === "Enter") {
       event.preventDefault();
