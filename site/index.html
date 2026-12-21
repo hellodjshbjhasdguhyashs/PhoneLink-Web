@@ -235,6 +235,14 @@
       await peer.setLocalDescription(answer);
       send({ type: "answer", sdp: peer.localDescription.sdp });
       setStatus("Answer sent. Connecting video…");
+    } else if (message.type === "tap-result") {
+      const labels = {
+        "tap-completed": "Phone reports tap completed",
+        "tap-cancelled": "Phone cancelled the tap gesture",
+        "accessibility-service-inactive": "PhoneLink Accessibility Service is not active on the phone",
+        "gesture-rejected": "Android rejected the tap gesture"
+      };
+      setStatus(labels[message.result] || "Phone tap result: " + message.result);
     } else if (message.type === "candidate") {
       const candidate = {
         candidate: message.candidate,
@@ -289,12 +297,21 @@
     if (!channel || !peer || video.hidden) return;
     event.preventDefault();
     const rect = video.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const x = (event.clientX - rect.left) / rect.width;
-    const y = (event.clientY - rect.top) / rect.height;
+    if (!rect.width || !rect.height || !video.videoWidth || !video.videoHeight) return;
+    const aspect = video.videoWidth / video.videoHeight;
+    let shownWidth = rect.width;
+    let shownHeight = rect.height;
+    if (rect.width / rect.height > aspect) shownWidth = rect.height * aspect;
+    else shownHeight = rect.width / aspect;
+    const left = rect.left + (rect.width - shownWidth) / 2;
+    const top = rect.top + (rect.height - shownHeight) / 2;
+    const x = (event.clientX - left) / shownWidth;
+    const y = (event.clientY - top) / shownHeight;
     if (x >= 0 && x <= 1 && y >= 0 && y <= 1) {
       send({ type: "tap", x, y });
-      setStatus("Tap sent to phone");
+      setStatus("Tap sent; waiting for phone…");
+    } else {
+      setStatus("Click inside the visible phone screen.");
     }
   });
 
