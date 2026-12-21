@@ -243,6 +243,14 @@
         "gesture-rejected": "Android rejected the tap gesture"
       };
       setStatus(labels[message.result] || "Phone tap result: " + message.result);
+    } else if (message.type === "swipe-result") {
+      const labels = {
+        "swipe-completed": "Phone reports swipe completed",
+        "swipe-cancelled": "Phone cancelled the swipe gesture",
+        "accessibility-service-inactive": "PhoneLink Accessibility Service is not active on the phone",
+        "gesture-rejected": "Android rejected the swipe gesture"
+      };
+      setStatus(labels[message.result] || "Phone swipe result: " + message.result);
     } else if (message.type === "candidate") {
       const candidate = {
         candidate: message.candidate,
@@ -293,11 +301,10 @@
     }
   });
 
-  video.addEventListener("pointerdown", event => {
-    if (!channel || !peer || video.hidden) return;
-    event.preventDefault();
+  let pointerStart = null;
+  function pointOnPhone(event) {
     const rect = video.getBoundingClientRect();
-    if (!rect.width || !rect.height || !video.videoWidth || !video.videoHeight) return;
+    if (!rect.width || !rect.height || !video.videoWidth || !video.videoHeight) return null;
     const aspect = video.videoWidth / video.videoHeight;
     let shownWidth = rect.width;
     let shownHeight = rect.height;
@@ -307,13 +314,48 @@
     const top = rect.top + (rect.height - shownHeight) / 2;
     const x = (event.clientX - left) / shownWidth;
     const y = (event.clientY - top) / shownHeight;
-    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) {
-      send({ type: "tap", x, y });
-      setStatus("Tap sent; waiting for phone…");
+    if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+    return { x, y };
+  }
+
+  video.addEventListener("pointerdown", event => {
+    if (!channel || !peer || video.hidden) return;
+    event.preventDefault();
+    const point = pointOnPhone(event);
+    if (!point) {
+      setStatus("Start inside the visible phone screen.");
+      return;
+    }
+    pointerStart = { ...point, clientX: event.clientX, clientY: event.clientY, time: Date.now() };
+    try { video.setPointerCapture(event.pointerId); } catch (_) {}
+  });
+
+  video.addEventListener("pointerup", event => {
+    if (!pointerStart || !channel || !peer) return;
+    event.preventDefault();
+    const start = pointerStart;
+    pointerStart = null;
+    const end = pointOnPhone(event);
+    if (!end) {
+      setStatus("Finish the gesture inside the visible phone screen.");
+      return;
+    }
+    const distance = Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY);
+    if (distance >= 12) {
+      send({
+        type: "swipe",
+        x1: start.x, y1: start.y,
+        x2: end.x, y2: end.y,
+        durationMs: Math.max(120, Math.min(800, Date.now() - start.time))
+      });
+      setStatus("Swipe sent; waiting for phone…");
     } else {
-      setStatus("Click inside the visible phone screen.");
+      send({ type: "tap", x: end.x, y: end.y });
+      setStatus("Tap sent; waiting for phone…");
     }
   });
+
+  video.addEventListener("pointercancel", () => { pointerStart = null; });
 
   disconnectButton.addEventListener("click", () => {
     cleanup();
