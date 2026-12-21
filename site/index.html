@@ -148,6 +148,11 @@
         <button id="sendText" type="button" disabled>Send text</button>
       </div>
       <p class="hint">Paste mode: tap a phone text box, type here, then press Send text.</p>
+      <div class="text-tools" aria-label="Clipboard controls">
+        <button id="setPhoneClipboard" class="secondary" type="button" disabled>Copy text to phone clipboard</button>
+        <button id="copyPhoneClipboard" class="secondary" type="button" disabled>Copy phone clipboard here</button>
+      </div>
+      <textarea id="receivedPhoneClipboard" rows="2" readonly placeholder="Text shared from phone appears here" style="width:100%;margin-top:10px;border:1px solid #34445e;border-radius:10px;background:#0e1726;color:white;padding:12px"></textarea>
       <div class="text-tools" aria-label="Live keyboard typing">
         <input id="liveType" type="text" autocomplete="off" placeholder="Live typing — type here to enter on phone">
       </div>
@@ -172,6 +177,9 @@
   const phoneTextInput = document.getElementById("phoneText");
   const sendTextButton = document.getElementById("sendText");
   const liveTypeInput = document.getElementById("liveType");
+  const setPhoneClipboardButton = document.getElementById("setPhoneClipboard");
+  const copyPhoneClipboardButton = document.getElementById("copyPhoneClipboard");
+  const receivedPhoneClipboard = document.getElementById("receivedPhoneClipboard");
 
   let client = null;
   let channel = null;
@@ -203,6 +211,8 @@
     connectButton.disabled = false;
     disconnectButton.disabled = true;
     sendTextButton.disabled = true;
+    setPhoneClipboardButton.disabled = true;
+    copyPhoneClipboardButton.disabled = true;
   }
 
   function makePeer() {
@@ -276,6 +286,12 @@
         "accessibility-service-inactive": "Enable PhoneLink Accessibility Service on the phone"
       };
       setStatus(labels[message.result] || "Phone text result: " + message.result);
+    } else if (message.type === "phone-clipboard") {
+      receivedPhoneClipboard.value = message.text || "";
+      copyPhoneClipboardButton.disabled = !receivedPhoneClipboard.value;
+      setStatus("Phone clipboard received. Press Copy phone clipboard here to copy it.");
+    } else if (message.type === "clipboard-result") {
+      setStatus(message.result === "clipboard-set" ? "Text copied to phone clipboard" : "Phone clipboard: " + message.result);
     } else if (message.type === "typing-result") {
       const labels = {
         "typed": "Typed on phone",
@@ -312,6 +328,7 @@
     connectButton.disabled = true;
     disconnectButton.disabled = false;
     sendTextButton.disabled = false;
+    setPhoneClipboardButton.disabled = false;
     setStatus("Connecting to Ably…");
     try {
       viewerClientId = "viewer-" + Math.random().toString(36).slice(2, 12);
@@ -408,6 +425,26 @@
     setStatus("Sending text to phone…");
   }
   sendTextButton.addEventListener("click", sendPhoneText);
+
+  setPhoneClipboardButton.addEventListener("click", () => {
+    if (!channel || !peer) return;
+    const text = phoneTextInput.value;
+    if (!text) {
+      setStatus("Type or paste some text into the text box first.");
+      return;
+    }
+    send({ type: "set-clipboard", text });
+    setStatus("Sending text to phone clipboard…");
+  });
+
+  copyPhoneClipboardButton.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(receivedPhoneClipboard.value);
+      setStatus("Phone text copied to Chromebook clipboard");
+    } catch (_) {
+      setStatus("Clipboard access was blocked by the browser. Allow clipboard access and try again.");
+    }
+  });
 
   liveTypeInput.addEventListener("beforeinput", event => {
     if (!channel || !peer) return;
