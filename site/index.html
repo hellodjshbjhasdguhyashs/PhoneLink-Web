@@ -172,6 +172,13 @@
         <a id="receivedFileDownload" hidden download style="color:#93c5fd">Download file received from phone</a>
       </div>
       <p class="hint">File transfers are limited to 10 MB per file in this prototype. Phone downloads are saved in Downloads/PhoneLink.</p>
+      <section class="device-card" aria-label="Connection history" style="margin-top:14px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div><div class="device-label">Recent activity</div><div class="device-value" style="font-size:16px">Connection history</div></div>
+          <button id="clearHistory" class="secondary" type="button">Clear history</button>
+        </div>
+        <div id="connectionHistory" class="device-sub" style="margin-top:12px">No saved sessions yet. History is stored in this Chromebook browser.</div>
+      </section>
       <div class="text-tools" aria-label="Clipboard controls">
         <button id="setPhoneClipboard" class="secondary" type="button" disabled>Copy text to phone clipboard</button>
         <button id="copyPhoneClipboard" class="secondary" type="button" disabled>Copy phone clipboard here</button>
@@ -199,6 +206,10 @@
   const video = document.getElementById("remoteVideo");
   const takeScreenshotButton = document.getElementById("takeScreenshot");
   const screenshotHint = document.getElementById("screenshotHint");
+  const connectionHistory = document.getElementById("connectionHistory");
+  const clearHistoryButton = document.getElementById("clearHistory");
+  const HISTORY_KEY = "phonelink-connection-history-v1";
+  let currentSession = null;
   const placeholder = document.getElementById("placeholder");
   const phoneBattery = document.getElementById("phoneBattery");
   const batteryDetail = document.getElementById("batteryDetail");
@@ -227,6 +238,65 @@
 
   function setStatus(message) { statusEl.textContent = message; }
 
+  function readHistory() {
+    try {
+      const value = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+      return Array.isArray(value) ? value : [];
+    } catch (_) { return []; }
+  }
+
+  function saveHistory(items) {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, 20))); }
+    catch (_) { setStatus("Browser storage is unavailable; connection history may not persist."); }
+  }
+
+  function renderHistory() {
+    const items = readHistory();
+    if (!items.length) {
+      connectionHistory.textContent = "No saved sessions yet. History is stored in this Chromebook browser.";
+      return;
+    }
+    connectionHistory.replaceChildren();
+    items.slice(0, 8).forEach(item => {
+      const entry = document.createElement("div");
+      entry.style.cssText = "padding:10px 0;border-top:1px solid #26354c";
+      const when = document.createElement("div");
+      when.style.color = "#e2e8f0";
+      when.textContent = new Date(item.startedAt).toLocaleString();
+      const duration = document.createElement("div");
+      const seconds = Math.max(0, Math.round((item.durationMs || 0) / 1000));
+      const mins = Math.floor(seconds / 60);
+      const secs = seconds % 60;
+      duration.textContent = "Duration: " + (mins ? mins + "m " : "") + secs + "s";
+      entry.append(when, duration);
+      if (item.files && item.files.length) {
+        const files = document.createElement("div");
+        files.textContent = "Files: " + item.files.map(file => file.direction + " " + file.name).join(", ");
+        entry.append(files);
+      }
+      connectionHistory.append(entry);
+    });
+  }
+
+  function recordTransfer(name, direction) {
+    if (!currentSession || !name) return;
+    currentSession.files.push({ name: String(name).slice(0, 180), direction });
+    renderHistory();
+  }
+
+  function finishSession() {
+    if (!currentSession) return;
+    currentSession.endedAt = Date.now();
+    currentSession.durationMs = currentSession.endedAt - currentSession.startedAt;
+    const items = readHistory();
+    items.unshift(currentSession);
+    saveHistory(items);
+    currentSession = null;
+    renderHistory();
+  }
+
+  renderHistory();
+
   function send(message) {
     if (!channel) return;
     channel.publish("signal", JSON.stringify(message)).catch(error => {
@@ -235,6 +305,7 @@
   }
 
   function cleanup() {
+    finishSession();
     if (peer) { peer.ontrack = null; peer.close(); peer = null; }
     if (client) { try { client.close(); } catch (_) {} client = null; }
     channel = null;
@@ -389,6 +460,7 @@
         receivedFileDownload.download = incomingFile.name;
         receivedFileDownload.textContent = "Download " + incomingFile.name;
         receivedFileDownload.hidden = false;
+        recordTransfer(incomingFile.name, "from phone:");
         setStatus("File received. Click its download link.");
         incomingFile = null;
       }
@@ -451,6 +523,8 @@
       viewerClientId = "viewer-" + Math.random().toString(36).slice(2, 12);
       client = AblyPubSub.createClient({ key, clientId: viewerClientId });
       await client.connection.once("connected");
+      currentSession = { startedAt: Date.now(), durationMs: 0, files: [] };
+      renderHistory();
       channel = client.channels.get("phonelink:" + code);
       makePeer();
       await channel.subscribe(async message => {
@@ -570,6 +644,7 @@
         setStatus("Sending file to phone… " + Math.min(100, Math.round((offset + bytes.length) / file.size * 100)) + "%");
       }
       await channel.publish("signal", JSON.stringify({ type: "file-end", id }));
+      recordTransfer(file.name, "to phone:");
       setStatus("File sent. Check Downloads/PhoneLink on the phone.");
     } catch (error) {
       setStatus("File transfer failed: " + error.message);
@@ -616,6 +691,12 @@
       event.preventDefault();
       sendPhoneText();
     }
+  });
+
+  clearHistoryButton.addEventListener("click", () => {
+    try { localStorage.removeItem(HISTORY_KEY); } catch (_) {}
+    renderHistory();
+    setStatus("Connection history cleared on this Chromebook.");
   });
 
   disconnectButton.addEventListener("click", () => {
