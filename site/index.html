@@ -116,11 +116,10 @@
 
     <section class="panel" aria-label="PhoneLink connection">
       <div class="field">
-        <label for="serverUrl">Connection server address</label>
-        <input id="serverUrl" type="url" inputmode="url" autocomplete="url"
-          placeholder="https://your-approved-server.example"
-          aria-describedby="serverHelp">
-        <div class="hint" id="serverHelp">Use the HTTPS address supplied for your PhoneLink server. The server must also support secure WebSockets.</div>
+        <label for="ablyKey">Restricted PhoneLink Ably API key</label>
+        <input id="ablyKey" type="password" autocomplete="off" spellcheck="false"
+          placeholder="Paste the restricted PhoneLink key">
+        <div class="hint">For this temporary prototype, enter the same restricted key used in the Android app. It is held in this page's memory and is not saved by the website. Never use your Root key.</div>
       </div>
 
       <div class="field">
@@ -146,11 +145,11 @@
     <footer>PhoneLink school project · Browser viewer only</footer>
   </main>
 
+<script src="https://cdn.ably.com/lib/ably.min-3.js"></script>
 <script>
 (() => {
   "use strict";
-
-  const serverInput = document.getElementById("serverUrl");
+  const keyInput = document.getElementById("ablyKey");
   const codeInput = document.getElementById("code");
   const connectButton = document.getElementById("connect");
   const disconnectButton = document.getElementById("disconnect");
@@ -158,36 +157,28 @@
   const video = document.getElementById("remoteVideo");
   const placeholder = document.getElementById("placeholder");
 
-  let socket = null;
+  let client = null;
+  let channel = null;
   let peer = null;
+  let viewerClientId = "";
   let remoteDescriptionSet = false;
-  let connectedServer = null;
   const pendingCandidates = [];
 
-  function setStatus(message) {
-    statusEl.textContent = message;
-  }
+  function setStatus(message) { statusEl.textContent = message; }
 
   function send(message) {
-    if (socket && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify(message));
-    }
+    if (!channel) return;
+    channel.publish("signal", JSON.stringify(message)).catch(error => {
+      setStatus("Could not send signalling message: " + error.message);
+    });
   }
 
   function cleanup() {
-    if (socket) {
-      socket.onclose = null;
-      socket.onerror = null;
-      socket.close();
-      socket = null;
-    }
-    if (peer) {
-      peer.ontrack = null;
-      peer.close();
-      peer = null;
-    }
+    if (peer) { peer.ontrack = null; peer.close(); peer = null; }
+    if (client) { try { client.close(); } catch (_) {} client = null; }
+    channel = null;
+    viewerClientId = "";
     remoteDescriptionSet = false;
-    connectedServer = null;
     pendingCandidates.length = 0;
     video.pause();
     video.srcObject = null;
@@ -201,11 +192,9 @@
     peer = new RTCPeerConnection({
       iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
     });
-
     peer.ontrack = event => {
-      if (event.streams && event.streams[0]) {
-        video.srcObject = event.streams[0];
-      } else {
+      if (event.streams && event.streams[0]) video.srcObject = event.streams[0];
+      else {
         const stream = video.srcObject || new MediaStream();
         stream.addTrack(event.track);
         video.srcObject = stream;
@@ -215,7 +204,6 @@
       setStatus("Receiving phone video");
       video.play().catch(() => setStatus("Video received. Press play if playback is paused."));
     };
-
     peer.onicecandidate = event => {
       if (!event.candidate) return;
       send({
@@ -225,12 +213,9 @@
         sdpMLineIndex: event.candidate.sdpMLineIndex
       });
     };
-
     peer.onconnectionstatechange = () => {
-      if (!peer) return;
-      setStatus("Video connection: " + peer.connectionState);
+      if (peer) setStatus("Video connection: " + peer.connectionState);
     };
-
     peer.oniceconnectionstatechange = () => {
       if (peer && peer.iceConnectionState === "failed") {
         setStatus("Direct video connection failed. A TURN relay may be needed for this network.");
@@ -240,92 +225,62 @@
 
   async function handleSignal(message) {
     if (!peer) return;
-
-    if (message.type === "peer_count") {
-      setStatus(message.count >= 2 ? "Phone found. Negotiating video…" : "Waiting for phone to join…");
-      return;
-    }
-
     if (message.type === "offer") {
       await peer.setRemoteDescription({ type: "offer", sdp: message.sdp });
       remoteDescriptionSet = true;
-
-      while (pendingCandidates.length) {
-        await peer.addIceCandidate(pendingCandidates.shift());
-      }
-
+      while (pendingCandidates.length) await peer.addIceCandidate(pendingCandidates.shift());
       const answer = await peer.createAnswer();
       await peer.setLocalDescription(answer);
       send({ type: "answer", sdp: peer.localDescription.sdp });
       setStatus("Answer sent. Connecting video…");
-      return;
-    }
-
-    if (message.type === "candidate") {
+    } else if (message.type === "candidate") {
       const candidate = {
         candidate: message.candidate,
         sdpMid: message.sdpMid,
         sdpMLineIndex: message.sdpMLineIndex
       };
-
-      if (remoteDescriptionSet) {
-        await peer.addIceCandidate(candidate);
-      } else {
-        pendingCandidates.push(candidate);
-      }
+      if (remoteDescriptionSet) await peer.addIceCandidate(candidate);
+      else pendingCandidates.push(candidate);
     }
   }
 
-  connectButton.addEventListener("click", () => {
+  connectButton.addEventListener("click", async () => {
     const code = codeInput.value.trim().toUpperCase();
+    const key = keyInput.value.trim();
     if (!/^[A-Z0-9]{8}$/.test(code)) {
       setStatus("Enter the 8-character code shown in the PhoneLink app.");
       return;
     }
-
-    let server;
-    try {
-      server = new URL(serverInput.value.trim());
-    } catch (_) {
-      setStatus("Enter the HTTPS address of your approved PhoneLink connection server.");
+    if (!key) {
+      setStatus("Enter your restricted PhoneLink Ably key.");
       return;
     }
-
-    if (server.protocol !== "https:" || server.username || server.password) {
-      setStatus("The connection server must be a plain HTTPS address.");
-      return;
-    }
-
     cleanup();
-    connectedServer = server;
-    makePeer();
     connectButton.disabled = true;
     disconnectButton.disabled = false;
-    setStatus("Connecting to PhoneLink signalling server…");
-
-    const basePath = server.pathname.replace(/\/+$/, "");
-    const socketUrl = "wss://" + server.host + basePath + "/signal/" + code;
-    socket = new WebSocket(socketUrl);
-
-    socket.onopen = () => {
-      setStatus("Waiting for your phone…");
-      send({ type: "hello", role: "viewer" });
-    };
-
-    socket.onmessage = async event => {
-      try {
-        await handleSignal(JSON.parse(event.data));
-      } catch (error) {
-        setStatus("Connection negotiation error: " + error.message);
-      }
-    };
-
-    socket.onerror = () => setStatus("Could not reach the connection server. Check the address and network access.");
-    socket.onclose = event => {
-      if (peer && peer.connectionState !== "connected") {
-        setStatus("Signalling connection closed (" + event.code + ").");
-      }
-    };
+    setStatus("Connecting to Ably…");
+    try {
+      viewerClientId = "viewer-" + Math.random().toString(36).slice(2, 12);
+      client = AblyPubSub.createClient({ key, clientId: viewerClientId });
+      await client.connection.once("connected");
+      channel = client.channels.get("phonelink:" + code);
+      makePeer();
+      await channel.subscribe(async message => {
+        if (message.clientId === viewerClientId || message.name !== "signal") return;
+        try {
+          const payload = typeof message.data === "string" ? JSON.parse(message.data) : message.data;
+          await handleSignal(payload);
+        } catch (error) {
+          setStatus("Signalling error: " + error.message);
+        }
+      });
+      send({ type: "viewer-ready" });
+      setStatus("Connected to Ably. Waiting for your phone…");
+      keyInput.value = "";
+    } catch (error) {
+      setStatus("Could not connect: " + error.message);
+      cleanup();
+    }
   });
 
   disconnectButton.addEventListener("click", () => {
