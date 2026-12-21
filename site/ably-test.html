@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PhoneLink — Ably connection test</title>
+<style>
+body{font:16px system-ui,sans-serif;max-width:680px;margin:40px auto;padding:0 18px;line-height:1.5;color:#18202b}
+input,button{font:inherit;padding:10px;margin:6px 0;max-width:100%;box-sizing:border-box}
+input{width:100%}button{cursor:pointer}#status{padding:12px;background:#f1f4f8;border-radius:8px;white-space:pre-wrap}
+small{color:#555}
+</style>
+</head>
+<body>
+<h1>PhoneLink Ably connection test</h1>
+<p>Enter your restricted PhoneLink API key below. It is used only in this page's memory to connect directly to Ably; this page does not save or send it to a PhoneLink server.</p>
+<label for="key">Ably API key</label>
+<input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste key here">
+<button id="connect">Connect and test</button>
+<p id="status" role="status">Not connected.</p>
+<small>Use only the restricted PhoneLink key, never the Root key. After testing, revoke the test key if you are unsure whether it was exposed.</small>
+<script src="https://cdn.ably.com/lib/ably.min-3.js"></script>
+<script>
+const statusEl=document.getElementById('status');
+const keyEl=document.getElementById('key');
+const button=document.getElementById('connect');
+let client;
+function log(s){statusEl.textContent += "\n"+s;}
+button.addEventListener('click',async()=>{
+  button.disabled=true;
+  statusEl.textContent='Connecting to Ably…';
+  try{
+    if(client){try{client.close();}catch(e){} client=null;}
+    const key=keyEl.value.trim();
+    if(!key) throw new Error('Paste your restricted PhoneLink API key first.');
+    client=AblyPubSub.createClient({key,clientId:'phonelink-chromebook-test'});
+    await client.connection.once('connected');
+    log('CONNECTED — Chromebook reached Ably.');
+    const channel=client.channels.get('phonelink:test');
+    await channel.subscribe(message=>log('Received test message: '+String(message.data)));
+    await channel.presence.subscribe(member=>log('Presence event: '+member.action+' / '+member.clientId));
+    await channel.presence.enter({status:'chromebook-test'});
+    await channel.publish('connection-test','PhoneLink Chromebook test');
+    log('PUBLISHED — channel publish/subscribe works.');
+    log('PRESENCE — joined phonelink:test.');
+    keyEl.value='';
+  }catch(e){
+    log('FAILED: '+(e&&e.message?e.message:String(e)));
+    if(client){try{client.close();}catch(x){} client=null;}
+  }finally{button.disabled=false;}
+});
+</script>
+</body>
+</html>
