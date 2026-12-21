@@ -128,7 +128,10 @@
         <label for="ablyKey">Restricted PhoneLink Ably API key</label>
         <input id="ablyKey" type="password" autocomplete="off" spellcheck="false"
           placeholder="Paste the restricted PhoneLink key">
-        <div class="hint">For this temporary prototype, enter the same restricted key used in the Android app. It is held in this page's memory and is not saved by the website. Never use your Root key.</div>
+        <div class="controls" style="margin-top:10px">
+          <button id="clearSavedKey" class="secondary" type="button">Forget saved key</button>
+        </div>
+        <div class="hint" id="keyHint">Your restricted key can be saved in this browser for next time. Never use your Root key. Avoid saving it on a shared Chromebook.</div>
       </div>
 
       <div class="field">
@@ -199,6 +202,18 @@
 (() => {
   "use strict";
   const keyInput = document.getElementById("ablyKey");
+  const clearSavedKeyButton = document.getElementById("clearSavedKey");
+  const keyHint = document.getElementById("keyHint");
+  const SAVED_KEY_STORAGE = "phonelink-restricted-ably-key-v1";
+  try {
+    const savedKey = localStorage.getItem(SAVED_KEY_STORAGE);
+    if (savedKey) {
+      keyInput.value = savedKey;
+      keyHint.textContent = "A restricted key is saved in this browser. It will be reused next time; use Forget saved key to remove it.";
+    }
+  } catch (_) {
+    keyHint.textContent = "Browser storage is unavailable, so the key cannot be remembered here. Never use your Root key.";
+  }
   const codeInput = document.getElementById("code");
   const connectButton = document.getElementById("connect");
   const disconnectButton = document.getElementById("disconnect");
@@ -538,8 +553,13 @@
       });
       send({ type: "viewer-ready" });
       send({ type: "status-request" });
+      try {
+        localStorage.setItem(SAVED_KEY_STORAGE, key);
+        keyHint.textContent = "Restricted key saved in this browser for next time. Use Forget saved key to remove it.";
+      } catch (_) {
+        keyHint.textContent = "Connected, but browser storage is unavailable so the key could not be saved.";
+      }
       setStatus("Connected to Ably. Waiting for your phone…");
-      keyInput.value = "";
     } catch (error) {
       setStatus("Could not connect: " + error.message);
       cleanup();
@@ -690,6 +710,17 @@
     if (event.key === "Enter") {
       event.preventDefault();
       sendPhoneText();
+    }
+  });
+
+  clearSavedKeyButton.addEventListener("click", () => {
+    try {
+      localStorage.removeItem(SAVED_KEY_STORAGE);
+      keyInput.value = "";
+      keyHint.textContent = "Saved key removed from this browser. Enter it again when you connect.";
+      setStatus("Saved API key forgotten on this Chromebook.");
+    } catch (_) {
+      setStatus("Could not clear the saved key in this browser.");
     }
   });
 
