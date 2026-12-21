@@ -493,7 +493,7 @@
         "accessibility-service-inactive": "Enable PhoneLink Accessibility Service on the phone"
       };
       setStatus(labels[message.result] || "Phone navigation result: " + message.result);
-if (message.type === "tap-result") {
+    } else if (message.type === "tap-result") {
       const labels = {
         "tap-completed": "Phone reports tap completed",
         "tap-cancelled": "Phone cancelled the tap gesture",
