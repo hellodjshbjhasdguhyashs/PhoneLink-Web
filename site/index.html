@@ -138,9 +138,10 @@
         <label for="code">8-character pairing code</label>
         <div class="controls">
           <input id="code" maxlength="8" autocomplete="one-time-code" autocapitalize="characters"
-            placeholder="ABCD2345" aria-label="Pairing code" style="flex:1 1 220px">
+            placeholder="Saved automatically after first pairing" aria-label="Pairing code" style="flex:1 1 220px">
           <button id="connect" type="button">Connect</button>
           <button id="disconnect" class="secondary" type="button" disabled>Disconnect</button>
+          <button id="forgetDevice" class="secondary" type="button">Forget device</button>
         </div>
       </div>
 
@@ -215,6 +216,15 @@
     keyHint.textContent = "Browser storage is unavailable, so the key cannot be remembered here. Never use your Root key.";
   }
   const codeInput = document.getElementById("code");
+  const forgetDeviceButton = document.getElementById("forgetDevice");
+  const SAVED_DEVICE_CODE = "phonelink-paired-device-code-v1";
+  try {
+    const savedCode = localStorage.getItem(SAVED_DEVICE_CODE);
+    if (savedCode && /^[A-Z0-9]{8}$/.test(savedCode)) {
+      codeInput.value = savedCode;
+      codeInput.placeholder = "Remembered PhoneLink device";
+    }
+  } catch (_) {}
   const connectButton = document.getElementById("connect");
   const disconnectButton = document.getElementById("disconnect");
   const statusEl = document.getElementById("status");
@@ -539,6 +549,10 @@
       client = AblyPubSub.createClient({ key, clientId: viewerClientId });
       await client.connection.once("connected");
       currentSession = { startedAt: Date.now(), durationMs: 0, files: [] };
+      try {
+        localStorage.setItem(SAVED_DEVICE_CODE, code);
+        codeInput.placeholder = "Remembered PhoneLink device";
+      } catch (_) {}
       renderHistory();
       channel = client.channels.get("phonelink:" + code);
       makePeer();
@@ -710,6 +724,17 @@
     if (event.key === "Enter") {
       event.preventDefault();
       sendPhoneText();
+    }
+  });
+
+  forgetDeviceButton.addEventListener("click", () => {
+    try {
+      localStorage.removeItem(SAVED_DEVICE_CODE);
+      codeInput.value = "";
+      codeInput.placeholder = "Enter a new 8-character pairing code";
+      setStatus("Remembered device removed. Pair again with a new code.");
+    } catch (_) {
+      setStatus("Could not forget the saved device in this browser.");
     }
   });
 
