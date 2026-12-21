@@ -103,6 +103,11 @@
     .text-tools input { flex: 1 1 260px; }
     .hint, footer { margin-top: 14px; font-size: 12px; line-height: 1.55; color: #8291a8; }
     footer { text-align: center; margin-top: 20px; }
+    .device-dashboard { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin: 14px 0; }
+    .device-card { background: #0e1726; border: 1px solid #26354c; border-radius: 12px; padding: 13px; min-width: 0; }
+    .device-label { color: #8291a8; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; }
+    .device-value { color: #f8fafc; font-size: 18px; font-weight: 650; margin-top: 6px; overflow-wrap: anywhere; }
+    .device-sub { color: #8291a8; font-size: 11px; margin-top: 4px; }
     .status-dot {
       display: inline-block;
       width: 8px; height: 8px; border-radius: 50%;
@@ -137,6 +142,13 @@
       </div>
 
       <div id="status" role="status" aria-live="polite"><span class="status-dot"></span>Not connected</div>
+
+      <div class="device-dashboard" aria-label="Phone status dashboard" aria-live="polite">
+        <div class="device-card"><div class="device-label">Battery</div><div class="device-value" id="phoneBattery">Waiting…</div><div class="device-sub" id="batteryDetail">Updates while connected</div></div>
+        <div class="device-card"><div class="device-label">Power</div><div class="device-value" id="phoneCharging">Waiting…</div><div class="device-sub">Charging status</div></div>
+        <div class="device-card"><div class="device-label">Wi-Fi</div><div class="device-value" id="phoneWifi">Waiting…</div><div class="device-sub">Current network type</div></div>
+        <div class="device-card"><div class="device-label">Phone model</div><div class="device-value" id="phoneModel">Waiting…</div><div class="device-sub" id="statusUpdated">Device information</div></div>
+      </div>
 
       <div class="screen">
         <div class="placeholder" id="placeholder">Your phone screen will appear here after pairing.</div>
@@ -182,6 +194,12 @@
   const statusEl = document.getElementById("status");
   const video = document.getElementById("remoteVideo");
   const placeholder = document.getElementById("placeholder");
+  const phoneBattery = document.getElementById("phoneBattery");
+  const batteryDetail = document.getElementById("batteryDetail");
+  const phoneCharging = document.getElementById("phoneCharging");
+  const phoneWifi = document.getElementById("phoneWifi");
+  const phoneModel = document.getElementById("phoneModel");
+  const statusUpdated = document.getElementById("statusUpdated");
   const phoneTextInput = document.getElementById("phoneText");
   const sendTextButton = document.getElementById("sendText");
   const liveTypeInput = document.getElementById("liveType");
@@ -227,6 +245,12 @@
     sendFileButton.disabled = true;
     setPhoneClipboardButton.disabled = true;
     copyPhoneClipboardButton.disabled = true;
+    phoneBattery.textContent = "Waiting…";
+    batteryDetail.textContent = "Updates while connected";
+    phoneCharging.textContent = "Waiting…";
+    phoneWifi.textContent = "Waiting…";
+    phoneModel.textContent = "Waiting…";
+    statusUpdated.textContent = "Device information";
   }
 
   function makePeer() {
@@ -340,6 +364,14 @@
         "typing-failed": "Phone keyboard could not enter that text"
       };
       setStatus(labels[message.result] || "Phone typing result: " + message.result);
+    } else if (message.type === "phone-status") {
+      const pct = Number(message.batteryPercent);
+      phoneBattery.textContent = Number.isFinite(pct) && pct >= 0 ? pct + "%" : "Unavailable";
+      batteryDetail.textContent = Number.isFinite(pct) && pct >= 0 ? "Battery level" : "Battery reading unavailable";
+      phoneCharging.textContent = message.charging ? "Charging" : "Not charging";
+      phoneWifi.textContent = message.wifiConnected ? "Connected" : "Not connected";
+      phoneModel.textContent = message.model || "Unknown";
+      statusUpdated.textContent = "Updated " + new Date(message.updatedAt || Date.now()).toLocaleTimeString();
     } else if (message.type === "candidate") {
       const candidate = {
         candidate: message.candidate,
@@ -385,6 +417,7 @@
         }
       });
       send({ type: "viewer-ready" });
+      send({ type: "status-request" });
       setStatus("Connected to Ably. Waiting for your phone…");
       keyInput.value = "";
     } catch (error) {
