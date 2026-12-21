@@ -99,6 +99,8 @@
       background: #05080e;
     }
     .placeholder { padding: 28px; text-align: center; color: #64748b; }
+    .text-tools { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+    .text-tools input { flex: 1 1 260px; }
     .hint, footer { margin-top: 14px; font-size: 12px; line-height: 1.55; color: #8291a8; }
     footer { text-align: center; margin-top: 20px; }
     .status-dot {
@@ -141,6 +143,11 @@
         <video id="remoteVideo" autoplay playsinline hidden></video>
       </div>
 
+      <div class="text-tools" aria-label="Send text to phone">
+        <input id="phoneText" type="text" autocomplete="off" placeholder="Type text to send to the phone">
+        <button id="sendText" type="button" disabled>Send text</button>
+      </div>
+      <p class="hint">To send text, first tap a text box on the phone screen, then type here and press Send text. This pastes into the focused field.</p>
       <p class="hint">Only share the pairing code with a trusted viewer. Screen sharing starts only after you approve it on your phone.</p>
     </section>
 
@@ -158,6 +165,8 @@
   const statusEl = document.getElementById("status");
   const video = document.getElementById("remoteVideo");
   const placeholder = document.getElementById("placeholder");
+  const phoneTextInput = document.getElementById("phoneText");
+  const sendTextButton = document.getElementById("sendText");
 
   let client = null;
   let channel = null;
@@ -188,6 +197,7 @@
     placeholder.hidden = false;
     connectButton.disabled = false;
     disconnectButton.disabled = true;
+    sendTextButton.disabled = true;
   }
 
   function makePeer() {
@@ -251,6 +261,16 @@
         "gesture-rejected": "Android rejected the swipe gesture"
       };
       setStatus(labels[message.result] || "Phone swipe result: " + message.result);
+    } else if (message.type === "text-result") {
+      const labels = {
+        "text-pasted": "Text pasted into the phone",
+        "no-focused-text-field": "Tap inside a text field on the phone first",
+        "paste-not-supported": "That phone field does not support paste",
+        "paste-failed": "Could not paste text on the phone",
+        "text-invalid": "Text is empty or too long",
+        "accessibility-service-inactive": "Enable PhoneLink Accessibility Service on the phone"
+      };
+      setStatus(labels[message.result] || "Phone text result: " + message.result);
     } else if (message.type === "candidate") {
       const candidate = {
         candidate: message.candidate,
@@ -276,6 +296,7 @@
     cleanup();
     connectButton.disabled = true;
     disconnectButton.disabled = false;
+    sendTextButton.disabled = false;
     setStatus("Connecting to Ably…");
     try {
       viewerClientId = "viewer-" + Math.random().toString(36).slice(2, 12);
@@ -356,6 +377,28 @@
   });
 
   video.addEventListener("pointercancel", () => { pointerStart = null; });
+
+  function sendPhoneText() {
+    const text = phoneTextInput.value;
+    if (!channel || !peer) {
+      setStatus("Connect to the phone first.");
+      return;
+    }
+    if (!text) return;
+    if (text.length > 4000) {
+      setStatus("Please send no more than 4,000 characters at once.");
+      return;
+    }
+    send({ type: "paste-text", text });
+    setStatus("Sending text to phone…");
+  }
+  sendTextButton.addEventListener("click", sendPhoneText);
+  phoneTextInput.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      sendPhoneText();
+    }
+  });
 
   disconnectButton.addEventListener("click", () => {
     cleanup();
