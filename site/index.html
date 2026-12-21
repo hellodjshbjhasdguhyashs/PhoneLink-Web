@@ -69,6 +69,8 @@
     }
     video { width: 100%; max-height: 72vh; object-fit: contain; display: block; cursor: crosshair; touch-action: none; background: #0b1220; }
     .placeholder { padding: 34px 24px; text-align: center; color: #94a3b8; font-size: 14px; }
+    .navigation-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 13px; }
+    .navigation-controls button { padding: 11px 10px; }
     .text-tools { margin-top: 13px; }
     .text-tools input { flex: 1 1 230px; }
     .hint, footer { margin-top: 10px; font-size: 12px; line-height: 1.55; color: #8190a5; }
@@ -155,6 +157,13 @@
         <div class="placeholder" id="placeholder">Your phone screen will appear here after pairing.</div>
         <video id="remoteVideo" autoplay playsinline hidden></video>
       </div>
+      <div class="navigation-controls" aria-label="Remote Android navigation">
+        <button id="navBack" class="secondary" type="button" disabled>Back</button>
+        <button id="navHome" class="secondary" type="button" disabled>Home</button>
+        <button id="navRecents" class="secondary" type="button" disabled>Recent Apps</button>
+      </div>
+      <p class="hint">Navigation requires PhoneLink Accessibility Service to be enabled on your phone.</p>
+
       <div class="text-tools" aria-label="Remote screenshot">
         <button id="takeScreenshot" type="button" disabled>Take screenshot</button>
         <span class="hint" id="screenshotHint">Connect and wait for the phone screen to appear.</span>
@@ -244,6 +253,10 @@
   const video = document.getElementById("remoteVideo");
   const takeScreenshotButton = document.getElementById("takeScreenshot");
   const screenshotHint = document.getElementById("screenshotHint");
+  const navBackButton = document.getElementById("navBack");
+  const navHomeButton = document.getElementById("navHome");
+  const navRecentsButton = document.getElementById("navRecents");
+  const navigationButtons = [navBackButton, navHomeButton, navRecentsButton];
   const connectionHistory = document.getElementById("connectionHistory");
   const clearHistoryButton = document.getElementById("clearHistory");
   const HISTORY_KEY = "phonelink-connection-history-v1";
@@ -353,6 +366,7 @@
     video.pause();
     video.srcObject = null;
     takeScreenshotButton.disabled = true;
+    navigationButtons.forEach(button => { button.disabled = true; });
     screenshotHint.textContent = "Connect and wait for the phone screen to appear.";
     video.hidden = true;
     placeholder.hidden = false;
@@ -369,6 +383,19 @@
     phoneModel.textContent = "Waiting…";
     statusUpdated.textContent = "Device information";
   }
+
+  function sendNavigation(action) {
+    if (!channel || !peer || video.hidden) {
+      setStatus("Connect to the phone and wait for its screen to appear first.");
+      return;
+    }
+    send({ type: "navigation", action });
+    const labels = { back: "Back", home: "Home", recents: "Recent Apps" };
+    setStatus("Sending " + labels[action] + " command to phone…");
+  }
+  navBackButton.addEventListener("click", () => sendNavigation("back"));
+  navHomeButton.addEventListener("click", () => sendNavigation("home"));
+  navRecentsButton.addEventListener("click", () => sendNavigation("recents"));
 
   takeScreenshotButton.addEventListener("click", () => {
     if (!video.videoWidth || !video.videoHeight || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
@@ -419,6 +446,7 @@
       }
       video.hidden = false;
       takeScreenshotButton.disabled = false;
+      navigationButtons.forEach(button => { button.disabled = false; });
       screenshotHint.textContent = "Save the current streamed phone screen as a PNG.";
       placeholder.hidden = true;
       setStatus("Receiving phone video");
@@ -453,7 +481,19 @@
       await peer.setLocalDescription(answer);
       send({ type: "answer", sdp: peer.localDescription.sdp });
       setStatus("Answer sent. Connecting video…");
-    } else if (message.type === "tap-result") {
+    } else if (message.type === "navigation-result") {
+      const labels = {
+        "navigation-back-completed": "Back pressed on phone",
+        "navigation-home-completed": "Home pressed on phone",
+        "navigation-recents-completed": "Recent Apps opened on phone",
+        "navigation-back-failed": "Phone could not perform Back",
+        "navigation-home-failed": "Phone could not perform Home",
+        "navigation-recents-failed": "Phone could not open Recent Apps",
+        "navigation-invalid": "Unknown navigation command",
+        "accessibility-service-inactive": "Enable PhoneLink Accessibility Service on the phone"
+      };
+      setStatus(labels[message.result] || "Phone navigation result: " + message.result);
+if (message.type === "tap-result") {
       const labels = {
         "tap-completed": "Phone reports tap completed",
         "tap-cancelled": "Phone cancelled the tap gesture",
