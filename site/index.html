@@ -148,6 +148,14 @@
         <button id="sendText" type="button" disabled>Send text</button>
       </div>
       <p class="hint">Paste mode: tap a phone text box, type here, then press Send text.</p>
+      <div class="text-tools" aria-label="File transfers">
+        <input id="sendFileInput" type="file" style="flex:1 1 260px">
+        <button id="sendFileButton" type="button" disabled>Send file to phone</button>
+      </div>
+      <div class="text-tools" aria-label="Received file">
+        <a id="receivedFileDownload" hidden download style="color:#93c5fd">Download file received from phone</a>
+      </div>
+      <p class="hint">File transfers are limited to 10 MB per file in this prototype. Phone downloads are saved in Downloads/PhoneLink.</p>
       <div class="text-tools" aria-label="Clipboard controls">
         <button id="setPhoneClipboard" class="secondary" type="button" disabled>Copy text to phone clipboard</button>
         <button id="copyPhoneClipboard" class="secondary" type="button" disabled>Copy phone clipboard here</button>
@@ -180,6 +188,11 @@
   const setPhoneClipboardButton = document.getElementById("setPhoneClipboard");
   const copyPhoneClipboardButton = document.getElementById("copyPhoneClipboard");
   const receivedPhoneClipboard = document.getElementById("receivedPhoneClipboard");
+  const sendFileInput = document.getElementById("sendFileInput");
+  const sendFileButton = document.getElementById("sendFileButton");
+  const receivedFileDownload = document.getElementById("receivedFileDownload");
+  let incomingFile = null;
+  const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
   let client = null;
   let channel = null;
@@ -211,6 +224,7 @@
     connectButton.disabled = false;
     disconnectButton.disabled = true;
     sendTextButton.disabled = true;
+    sendFileButton.disabled = true;
     setPhoneClipboardButton.disabled = true;
     copyPhoneClipboardButton.disabled = true;
   }
@@ -286,6 +300,30 @@
         "accessibility-service-inactive": "Enable PhoneLink Accessibility Service on the phone"
       };
       setStatus(labels[message.result] || "Phone text result: " + message.result);
+    } else if (message.type === "file-start") {
+      incomingFile = { id: message.id, name: message.name || "PhoneLink-file", mime: message.mime || "application/octet-stream", chunks: [], size: 0 };
+      setStatus("Receiving file from phone: " + incomingFile.name);
+    } else if (message.type === "file-chunk") {
+      if (incomingFile && message.id === incomingFile.id) {
+        const binary = atob(message.data || "");
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        incomingFile.chunks.push(bytes);
+        incomingFile.size += bytes.length;
+      }
+    } else if (message.type === "file-end") {
+      if (incomingFile && message.id === incomingFile.id) {
+        const blob = new Blob(incomingFile.chunks, { type: incomingFile.mime });
+        const url = URL.createObjectURL(blob);
+        receivedFileDownload.href = url;
+        receivedFileDownload.download = incomingFile.name;
+        receivedFileDownload.textContent = "Download " + incomingFile.name;
+        receivedFileDownload.hidden = false;
+        setStatus("File received. Click its download link.");
+        incomingFile = null;
+      }
+    } else if (message.type === "file-result") {
+      setStatus("File transfer: " + message.result + (message.detail ? " — " + message.detail : ""));
     } else if (message.type === "phone-clipboard") {
       receivedPhoneClipboard.value = message.text || "";
       copyPhoneClipboardButton.disabled = !receivedPhoneClipboard.value;
@@ -328,6 +366,7 @@
     connectButton.disabled = true;
     disconnectButton.disabled = false;
     sendTextButton.disabled = false;
+    sendFileButton.disabled = false;
     setPhoneClipboardButton.disabled = false;
     setStatus("Connecting to Ably…");
     try {
@@ -425,6 +464,38 @@
     setStatus("Sending text to phone…");
   }
   sendTextButton.addEventListener("click", sendPhoneText);
+
+  sendFileButton.addEventListener("click", async () => {
+    const file = sendFileInput.files && sendFileInput.files[0];
+    if (!file || !channel || !peer) {
+      setStatus("Choose a file and connect to the phone first.");
+      return;
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      setStatus("This prototype supports files up to 10 MB.");
+      return;
+    }
+    const id = "web-" + Math.random().toString(36).slice(2, 14);
+    try {
+      await channel.publish("signal", JSON.stringify({
+        type: "file-start", id, name: file.name, mime: file.type || "application/octet-stream", size: file.size
+      }));
+      const chunkSize = 10 * 1024;
+      for (let offset = 0; offset < file.size; offset += chunkSize) {
+        const bytes = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
+        let binary = "";
+        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+        await channel.publish("signal", JSON.stringify({
+          type: "file-chunk", id, data: btoa(binary)
+        }));
+        setStatus("Sending file to phone… " + Math.min(100, Math.round((offset + bytes.length) / file.size * 100)) + "%");
+      }
+      await channel.publish("signal", JSON.stringify({ type: "file-end", id }));
+      setStatus("File sent. Check Downloads/PhoneLink on the phone.");
+    } catch (error) {
+      setStatus("File transfer failed: " + error.message);
+    }
+  });
 
   setPhoneClipboardButton.addEventListener("click", () => {
     if (!channel || !peer) return;
