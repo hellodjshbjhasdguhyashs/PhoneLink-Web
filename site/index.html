@@ -89,12 +89,33 @@
       .screen { min-height: 210px; }
       #connect { min-width: 100%; }
     }
-  </style>
+
+    body[data-theme="dark"] {
+      color-scheme: dark; background: linear-gradient(180deg,#101b30 0,#0b1220 360px,#0b1220 100%); color:#e5edf8;
+    }
+    body[data-theme="dark"] h1 { color:#f8fafc; }
+    body[data-theme="dark"] header p, body[data-theme="dark"] .hint, body[data-theme="dark"] footer { color:#9aabc2; }
+    body[data-theme="dark"] .panel { background:#151f30; border-color:#2b3b52; box-shadow:0 18px 52px #0005; }
+    body[data-theme="dark"] label { color:#cbd5e1; }
+    body[data-theme="dark"] input, body[data-theme="dark"] textarea {
+      background:#0e1726; color:#f8fafc; border-color:#34445e;
+    }
+    body[data-theme="dark"] input:focus, body[data-theme="dark"] textarea:focus { background:#101c2d; border-color:#60a5fa; box-shadow:0 0 0 3px #3b82f633; }
+    body[data-theme="dark"] .device-card { background:#0e1726; border-color:#2b3b52; }
+    body[data-theme="dark"] .device-label, body[data-theme="dark"] .device-sub { color:#8291a8; }
+    body[data-theme="dark"] .device-value { color:#f1f5f9; }
+    body[data-theme="dark"] #status { background:#102747; border-color:#23466f; color:#bfdbfe; }
+    body[data-theme="dark"] #connectionHistory > div { border-color:#26354c !important; }
+    body[data-theme="dark"] #connectionHistory > div > div:first-child { color:#e2e8f0 !important; }
+    body[data-theme="dark"] #receivedPhoneClipboard { border-color:#34445e !important; background:#0e1726 !important; color:#f8fafc !important; }
+    #themeToggle { margin-left:auto; }
+    .header-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+\n  </style>
 </head>
 <body>
   <main>
     <header>
-      <div class="eyebrow">Remote screen viewer</div>
+      <div class="header-row"><div class="eyebrow">Remote screen viewer</div><button id="themeToggle" class="secondary" type="button" aria-label="Switch colour theme">Dark theme</button></div>
       <h1>PhoneLink</h1>
       <p>Connect your Android phone and view its screen in this browser. The website is hosted separately from the signalling service.</p>
     </header>
@@ -178,6 +199,22 @@
 <script>
 (() => {
   "use strict";
+  const themeToggle = document.getElementById("themeToggle");
+  const THEME_STORAGE = "phonelink-theme-v1";
+  let activeTheme = "light";
+  try { activeTheme = localStorage.getItem(THEME_STORAGE) === "dark" ? "dark" : "light"; } catch (_) {}
+  function applyTheme() {
+    document.body.dataset.theme = activeTheme;
+    themeToggle.textContent = activeTheme === "dark" ? "Light theme" : "Dark theme";
+    themeToggle.setAttribute("aria-label", activeTheme === "dark" ? "Switch to light theme" : "Switch to dark theme");
+  }
+  themeToggle.addEventListener("click", () => {
+    activeTheme = activeTheme === "dark" ? "light" : "dark";
+    try { localStorage.setItem(THEME_STORAGE, activeTheme); } catch (_) {}
+    applyTheme();
+  });
+  applyTheme();
+
   const keyInput = document.getElementById("ablyKey");
   const clearSavedKeyButton = document.getElementById("clearSavedKey");
   const keyHint = document.getElementById("keyHint");
